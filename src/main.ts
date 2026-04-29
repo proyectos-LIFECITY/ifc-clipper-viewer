@@ -1,36 +1,24 @@
 import * as THREE from "three";
 import * as OBC from "@thatopen/components";
+import * as BUI from "@thatopen/ui";
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// 🔧 CONFIG — Cambia esta URL por tu modelo IFC o .frag
+// 🔧 Modelo IFC — Data AEC Engineering / FLORENTINO
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-const MODEL_URL =
-  "https://thatopen.github.io/engine_components/resources/ifc/school_str.ifc";
-
-// Detectar si es .frag o .ifc
-const IS_FRAG = MODEL_URL.endsWith(".frag");
+const MODEL_URL = "/florentino.ifc";
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// DOM refs
+// UI Manager (That Open)
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-const container = document.getElementById("container")!;
-const statusMsg = document.getElementById("status-msg")!;
-const toolbarActions = document.getElementById("toolbar-actions")!;
+BUI.Manager.init();
 
-// ── Loading overlay
-const overlay = document.createElement("div");
-overlay.id = "loading-overlay";
-overlay.innerHTML = `
-  <div class="loader-spinner"></div>
-  <div class="loader-text">Cargando modelo IFC…</div>
-`;
-container.appendChild(overlay);
+const container = document.getElementById("container") as HTMLElement;
+const fileInput = document.getElementById("file-input") as HTMLInputElement;
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// 🌍 Scene setup
+// 🌍 Scene
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 const components = new OBC.Components();
-
 const worlds = components.get(OBC.Worlds);
 const world = worlds.create<
   OBC.SimpleScene,
@@ -47,13 +35,12 @@ world.camera = new OBC.OrthoPerspectiveCamera(components);
 
 components.init();
 
-// Grid
 const grids = components.get(OBC.Grids);
 const grid = grids.create(world);
 grid.config.color = new THREE.Color(0x1c2128);
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// 📦 Fragments Manager
+// 📦 Fragments
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 const fragments = components.get(OBC.FragmentsManager);
 
@@ -66,9 +53,7 @@ async function setupFragments() {
   );
 
   world.onCameraChanged.add((camera) => {
-    for (const [, model] of fragments.list) {
-      model.useCamera(camera.three);
-    }
+    for (const [, model] of fragments.list) model.useCamera(camera.three);
     fragments.core.update(true);
   });
 
@@ -78,159 +63,230 @@ async function setupFragments() {
     fragments.core.update(true);
   });
 
-  // Remove z-fighting
-  fragments.core.models.materials.list.onItemSet.add(
-    ({ value: material }) => {
-      if (!("isLodMaterial" in material && material.isLodMaterial)) {
-        material.polygonOffset = true;
-        material.polygonOffsetUnits = 1;
-        material.polygonOffsetFactor = Math.random();
-      }
+  fragments.core.models.materials.list.onItemSet.add(({ value: material }) => {
+    if (!("isLodMaterial" in material && material.isLodMaterial)) {
+      material.polygonOffset = true;
+      material.polygonOffsetUnits = 1;
+      material.polygonOffsetFactor = Math.random();
     }
-  );
+  });
 }
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// ✂️ Clipper
+// ✂️ Clipper — doble clic crea, Delete elimina
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 const casters = components.get(OBC.Raycasters);
 casters.get(world);
 
 const clipper = components.get(OBC.Clipper);
 clipper.enabled = true;
+clipper.visible = true;
 
-// Doble clic → crear plano
-container.ondblclick = () => {
-  if (clipper.enabled) {
-    clipper.create(world);
-  }
-};
+container.addEventListener("dblclick", () => {
+  if (clipper.enabled) clipper.create(world);
+});
 
-// Delete/Backspace → eliminar plano bajo el mouse
-window.onkeydown = (event) => {
-  if (event.code === "Delete" || event.code === "Backspace") {
-    if (clipper.enabled) {
-      clipper.delete(world);
-    }
+window.addEventListener("keydown", (e) => {
+  if ((e.code === "Delete" || e.code === "Backspace") && clipper.enabled) {
+    clipper.delete(world);
   }
-};
+});
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// 🛠️ Toolbar buttons
+// 🛠️ Panel UI con That Open (BUI)
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-function createBtn(
-  label: string,
-  icon: string,
-  onClick: () => void,
-  className = ""
-) {
-  const btn = document.createElement("button");
-  btn.className = `btn ${className}`;
-  btn.innerHTML = `${icon}<span>${label}</span>`;
-  btn.addEventListener("click", onClick);
-  toolbarActions.appendChild(btn);
-  return btn;
+const statusState = { msg: "Inicializando…", ready: false };
+
+function updatePanel() {
+  panelContainer.innerHTML = "";
+  panelContainer.append(buildPanel());
 }
 
-function divider() {
-  const d = document.createElement("div");
-  d.className = "btn-divider";
-  toolbarActions.appendChild(d);
-}
+const panel = () => BUI.Component.create<BUI.PanelSection>(() => {
+  return BUI.html`
+    <bim-panel label="Data AEC Engineering" class="dae-panel">
+      <bim-panel-section label="Modelo" icon="mdi:cube-outline" fixed>
+        <bim-label style="white-space:normal">
+          ${statusState.ready ? "✓ " : "⏳ "} ${statusState.msg}
+        </bim-label>
+        <bim-button
+          label="Abrir IFC local"
+          icon="mdi:folder-open"
+          @click=${() => fileInput.click()}
+        ></bim-button>
+        <bim-button
+          label="Encuadrar modelo"
+          icon="mdi:fit-to-page-outline"
+          @click=${async () => {
+            const box = new THREE.Box3();
+            for (const [, m] of fragments.list) box.expandByObject(m.object);
+            if (!box.isEmpty()) {
+              const c = new THREE.Vector3();
+              const s = new THREE.Vector3();
+              box.getCenter(c);
+              box.getSize(s);
+              const d = Math.max(s.x, s.y, s.z) * 1.6;
+              await world.camera.controls.setLookAt(
+                c.x + d, c.y + d * 0.6, c.z + d, c.x, c.y, c.z
+              );
+            }
+          }}
+        ></bim-button>
+      </bim-panel-section>
 
-// Scissors icon
-const iconClip = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>`;
-const iconEye = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
-const iconTrash = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`;
-const iconOrtho = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="12" y1="3" x2="12" y2="21"/></svg>`;
-const iconPersp = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>`;
+      <bim-panel-section label="Clipper" icon="mdi:scissors-cutting" fixed>
+        <bim-checkbox
+          label="Activar clipper"
+          ?checked=${clipper.enabled}
+          @change=${(e: any) => { clipper.enabled = e.target.value; }}
+        ></bim-checkbox>
+        <bim-checkbox
+          label="Mostrar planos"
+          ?checked=${clipper.visible}
+          @change=${(e: any) => {
+            clipper.visible = e.target.value;
+            for (const [, c] of clipper.list) c.visible = e.target.value;
+          }}
+        ></bim-checkbox>
+        <bim-number-input
+          slider label="Tamaño plano" min="0.5" max="10" step="0.1" value="5"
+          @change=${(e: any) => { (clipper as any).size = e.target.value; }}
+        ></bim-number-input>
+        <bim-color-input
+          label="Color plano" color="#3fb950"
+          @input=${(e: any) => {
+            const mat = (clipper as any).material;
+            if (mat?.color) mat.color.set(e.target.color);
+          }}
+        ></bim-color-input>
+        <bim-button
+          label="Borrar todos los planos"
+          icon="mdi:delete-outline"
+          @click=${() => clipper.deleteAll()}
+        ></bim-button>
+        <bim-label style="font-size:11px;opacity:0.7;white-space:normal">
+          Doble clic en una superficie → crear plano · Delete → borrar plano bajo el cursor
+        </bim-label>
+      </bim-panel-section>
 
-// Toggle clipper
-const clipBtn = createBtn("Clipper", iconClip, () => {
-  clipper.enabled = !clipper.enabled;
-  clipBtn.classList.toggle("active", clipper.enabled);
+      <bim-panel-section label="Cámara" icon="mdi:camera-outline" fixed>
+        <bim-button
+          label="Perspectiva"
+          @click=${() => world.camera.projection.set("Perspective")}
+        ></bim-button>
+        <bim-button
+          label="Ortográfica"
+          @click=${() => world.camera.projection.set("Orthographic")}
+        ></bim-button>
+        <bim-button
+          label="Vista Top"
+          @click=${async () => {
+            const box = new THREE.Box3();
+            for (const [, m] of fragments.list) box.expandByObject(m.object);
+            const c = new THREE.Vector3();
+            box.getCenter(c);
+            const s = new THREE.Vector3();
+            box.getSize(s);
+            const d = Math.max(s.x, s.y, s.z) * 1.5;
+            await world.camera.controls.setLookAt(c.x, c.y + d, c.z, c.x, c.y, c.z);
+          }}
+        ></bim-button>
+      </bim-panel-section>
+    </bim-panel>
+  `;
 });
-clipBtn.classList.add("active");
 
-// Toggle visibility
-const visBtn = createBtn("Planos", iconEye, () => {
-  for (const [, clipping] of clipper.list) {
-    clipping.enabled = !clipping.enabled;
-  }
-  visBtn.classList.toggle("active");
-});
-
-// Delete all
-createBtn(
-  "Borrar todo",
-  iconTrash,
-  () => {
-    clipper.deleteAll();
-  },
-  "danger"
-);
-
-divider();
-
-// Perspective / Ortho toggle
-let isPerspective = true;
-const camBtn = createBtn("Perspectiva", iconPersp, () => {
-  if (isPerspective) {
-    world.camera.projection.set("Orthographic");
-    camBtn.innerHTML = `${iconOrtho}<span>Ortográfica</span>`;
-  } else {
-    world.camera.projection.set("Perspective");
-    camBtn.innerHTML = `${iconPersp}<span>Perspectiva</span>`;
-  }
-  isPerspective = !isPerspective;
-});
+const buildPanel = panel;
+const panelContainer = document.createElement("div");
+panelContainer.id = "panel-container";
+document.body.appendChild(panelContainer);
+updatePanel();
 
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// 📂 Load model
+// 📂 Load
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-async function loadModel() {
-  await setupFragments();
+async function loadFromBuffer(data: ArrayBuffer, name: string) {
+  for (const [id] of fragments.list) {
+    try { await fragments.core.disposeModel(id); } catch {}
+  }
 
-  statusMsg.textContent = "Descargando modelo…";
-  const file = await fetch(MODEL_URL);
-  const data = await file.arrayBuffer();
+  const modelId = name.replace(/\.[^.]+$/, "");
+  const isFrag = name.toLowerCase().endsWith(".frag");
 
-  if (IS_FRAG) {
-    // Cargar directamente como fragments
-    statusMsg.textContent = "Cargando fragments…";
-    const modelId = MODEL_URL.split("/").pop()?.split(".").shift() ?? "model";
+  if (isFrag) {
+    statusState.msg = "Cargando .frag…";
+    updatePanel();
     await fragments.core.load(data, { modelId });
   } else {
-    // Convertir IFC → Fragments
-    statusMsg.textContent = "Convirtiendo IFC → Fragments…";
+    statusState.msg = "Convirtiendo IFC → Fragments…";
+    updatePanel();
     const ifcLoader = components.get(OBC.IfcLoader);
     await ifcLoader.setup({
       autoSetWasm: false,
-      wasm: {
-        path: "https://unpkg.com/web-ifc@0.0.77/",
-        absolute: true,
-      },
+      wasm: { path: "https://unpkg.com/web-ifc@0.0.77/", absolute: true },
     });
-
     const buffer = new Uint8Array(data);
-    await ifcLoader.load(buffer, false, "model");
+    await ifcLoader.load(buffer, false, modelId);
   }
 
-  // Ajustar cámara al modelo
-  await world.camera.controls.setLookAt(68, 23, -8.5, 21.5, -5.5, 23);
+  // Encuadrar
+  const box = new THREE.Box3();
+  for (const [, m] of fragments.list) box.expandByObject(m.object);
+  if (!box.isEmpty()) {
+    const c = new THREE.Vector3();
+    const s = new THREE.Vector3();
+    box.getCenter(c);
+    box.getSize(s);
+    const d = Math.max(s.x, s.y, s.z) * 1.6;
+    await world.camera.controls.setLookAt(
+      c.x + d, c.y + d * 0.6, c.z + d, c.x, c.y, c.z
+    );
+  }
 
-  // Ocultar overlay
-  overlay.classList.add("hidden");
-  statusMsg.textContent = "Modelo cargado";
-  statusMsg.classList.add("ready");
+  statusState.msg = `Modelo cargado: ${name}`;
+  statusState.ready = true;
+  updatePanel();
 }
 
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-// 🚀 Init
-// ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-loadModel().catch((err) => {
-  console.error("Error loading model:", err);
-  statusMsg.textContent = `Error: ${err.message}`;
-  const loaderText = overlay.querySelector(".loader-text");
-  if (loaderText) loaderText.textContent = "Error cargando modelo";
+async function init() {
+  await setupFragments();
+  statusState.msg = "Descargando modelo Florentino…";
+  updatePanel();
+  const res = await fetch(MODEL_URL);
+  if (!res.ok) throw new Error(`No se pudo descargar (${res.status})`);
+  const data = await res.arrayBuffer();
+  await loadFromBuffer(data, "FLORENTINO 2025.ifc");
+}
+
+fileInput.addEventListener("change", async () => {
+  const file = fileInput.files?.[0];
+  if (!file) return;
+  statusState.ready = false;
+  statusState.msg = `Leyendo ${file.name}…`;
+  updatePanel();
+  const data = await file.arrayBuffer();
+  await loadFromBuffer(data, file.name);
+});
+
+container.addEventListener("dragover", (e) => {
+  e.preventDefault();
+  container.classList.add("dragging");
+});
+container.addEventListener("dragleave", () => container.classList.remove("dragging"));
+container.addEventListener("drop", async (e) => {
+  e.preventDefault();
+  container.classList.remove("dragging");
+  const file = e.dataTransfer?.files?.[0];
+  if (!file) return;
+  statusState.ready = false;
+  statusState.msg = `Leyendo ${file.name}…`;
+  updatePanel();
+  const data = await file.arrayBuffer();
+  await loadFromBuffer(data, file.name);
+});
+
+init().catch((err) => {
+  console.error(err);
+  statusState.msg = `Error: ${err.message}. Usa "Abrir IFC local"`;
+  updatePanel();
 });
